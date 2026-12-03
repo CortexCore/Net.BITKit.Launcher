@@ -60,10 +60,30 @@ public sealed class ManifestService
         }
     }
 
+    public const string DefaultCasPrefix = "objects";
+
+    public static string BuildCasObjectUrl(string sha256Hex, string casPrefix = DefaultCasPrefix)
+    {
+        if (string.IsNullOrWhiteSpace(sha256Hex) || sha256Hex.Length < 4)
+        {
+            throw new ArgumentException("无效的内容哈希，无法生成 CAS 对象路径。", nameof(sha256Hex));
+        }
+
+        var normalizedPrefix = NormalizeRelativePath(casPrefix).Trim('/');
+        if (string.IsNullOrWhiteSpace(normalizedPrefix))
+        {
+            throw new ArgumentException("CAS 路径前缀不能为空。", nameof(casPrefix));
+        }
+
+        var lowerHash = sha256Hex.Trim().ToLowerInvariant();
+        return $"{normalizedPrefix}/{lowerHash[..2]}/{lowerHash}";
+    }
+
     public async Task<Manifest> GenerateAsync(
         string root,
         Action<string>? onFile = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? casPrefix = null)
     {
         var fullRoot = Path.GetFullPath(root);
         var outputPath = Path.Combine(fullRoot, FileName);
@@ -107,20 +127,39 @@ public sealed class ManifestService
             .OrderBy(file => file.RelativePath, StringComparer.Ordinal)
             .ToArray();
 
+        var useCas = !string.IsNullOrWhiteSpace(casPrefix);
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
             onFile?.Invoke(file.RelativePath);
             oldEntries.TryGetValue(file.RelativePath, out var oldEntry);
+            var hash = await HashService.CalculateFileAsync(
+                file.FullPath,
+                manifest.HashAlgorithm,
+                cancellationToken);
+
+            string? url;
+            if (useCas)
+            {
+                url = BuildCasObjectUrl(hash, casPrefix!);
+            }
+            else if (oldEntry is not null
+                && !string.IsNullOrWhiteSpace(oldEntry.Url)
+                && string.Equals(oldEntry.Hash, hash, StringComparison.OrdinalIgnoreCase))
+            {
+                url = oldEntry.Url;
+            }
+            else
+            {
+                url = null;
+            }
+
             manifest.Files.Add(new FileEntry
             {
                 Path = file.RelativePath,
                 Size = new FileInfo(file.FullPath).Length,
-                Hash = await HashService.CalculateFileAsync(
-                    file.FullPath,
-                    manifest.HashAlgorithm,
-                    cancellationToken),
-                Url = oldEntry?.Url,
+                Hash = hash,
+                Url = url,
                 Required = oldEntry?.Required ?? true
             });
         }

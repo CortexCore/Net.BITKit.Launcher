@@ -48,7 +48,13 @@ internal static class LauncherApplication
                 }
 
                 AnsiConsole.MarkupLine($"生成清单: [blue]{Markup.Escape(root)}[/]");
-                var manifest = await manifestService.GenerateAsync(root, cancellationToken: cancellation.Token);
+                var casPrefix = options.Cas
+                    ? (string.IsNullOrWhiteSpace(options.CasPrefix) ? ManifestService.DefaultCasPrefix : options.CasPrefix)
+                    : null;
+                var manifest = await manifestService.GenerateAsync(
+                    root,
+                    cancellationToken: cancellation.Token,
+                    casPrefix: casPrefix);
                 if (!string.IsNullOrWhiteSpace(options.Name))
                 {
                     manifest.Name = options.Name;
@@ -76,6 +82,19 @@ internal static class LauncherApplication
                         new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
                         cancellation.Token);
                     AnsiConsole.MarkupLine($"发布文件列表: [blue]{Markup.Escape(fileListPath)}[/]");
+                }
+
+                if (!string.IsNullOrWhiteSpace(options.CasMap))
+                {
+                    var casMapPath = Path.GetFullPath(options.CasMap);
+                    Directory.CreateDirectory(Path.GetDirectoryName(casMapPath)!);
+                    await File.WriteAllLinesAsync(
+                        casMapPath,
+                        manifest.Files.Select(file =>
+                            $"{file.Path}\t{(string.IsNullOrWhiteSpace(file.Url) ? file.Path : file.Url)}\t{file.Size}\t{file.Hash}"),
+                        new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                        cancellation.Token);
+                    AnsiConsole.MarkupLine($"CAS 映射表: [blue]{Markup.Escape(casMapPath)}[/]");
                 }
 
                 Manifest? previousManifest = null;
@@ -265,6 +284,16 @@ internal static class LauncherApplication
                 case "--force-all":
                     options.ForceAll = true;
                     break;
+                case "--cas":
+                    options.Cas = true;
+                    break;
+                case "--cas-prefix" when index + 1 < args.Length:
+                    options.Cas = true;
+                    options.CasPrefix = args[++index];
+                    break;
+                case "--cas-map" when index + 1 < args.Length:
+                    options.CasMap = args[++index];
+                    break;
                 default:
                     if (argument.StartsWith("--concurrency=", StringComparison.OrdinalIgnoreCase))
                     {
@@ -273,6 +302,15 @@ internal static class LauncherApplication
                     else if (argument.StartsWith("--file-list=", StringComparison.OrdinalIgnoreCase))
                     {
                         options.FileList = argument[(argument.IndexOf('=') + 1)..];
+                    }
+                    else if (argument.StartsWith("--cas-prefix=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        options.Cas = true;
+                        options.CasPrefix = argument[(argument.IndexOf('=') + 1)..];
+                    }
+                    else if (argument.StartsWith("--cas-map=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        options.CasMap = argument[(argument.IndexOf('=') + 1)..];
                     }
                     else if (options.Generate && options.Directory is null && !argument.StartsWith('-'))
                     {
@@ -345,6 +383,9 @@ internal static class LauncherApplication
         table.AddRow("launcher generate --preview", "在终端输出待上传文件树和摘要");
         table.AddRow("launcher generate --changed-file-list FILE", "输出待上传文件列表");
         table.AddRow("launcher generate --force-all", "将全部文件列为待上传");
+        table.AddRow("launcher generate --cas", "启用内容寻址（url 写入 objects/<2位>/<sha256>）");
+        table.AddRow("launcher generate --cas-prefix DIR", "自定义 CAS 对象目录前缀（默认 objects）");
+        table.AddRow("launcher generate --cas-map FILE", "输出 相对路径/CAS路径/大小/SHA256 映射表");
         table.AddRow("launcher menu", "打开终端交互菜单（别名 cli）");
         table.AddRow("launcher --ui-preview", "打开离线界面预览（禁用更新与启动）");
         table.AddRow("launcher --simulate-install", "模拟安装检查，不写文件、不创建快捷方式");
@@ -388,6 +429,9 @@ internal static class LauncherApplication
         public string? BaseUrl { get; set; }
         public string? Launcher { get; set; }
         public bool ForceAll { get; set; }
+        public bool Cas { get; set; }
+        public string? CasPrefix { get; set; }
+        public string? CasMap { get; set; }
         public bool DryRun { get; set; }
         public bool LaunchAfterUpdate { get; set; } = true;
         public int MaxConcurrency { get; set; } = 4;
@@ -402,6 +446,9 @@ internal static class LauncherApplication
             || !string.IsNullOrWhiteSpace(Name)
             || !string.IsNullOrWhiteSpace(BaseUrl)
             || !string.IsNullOrWhiteSpace(Launcher)
-            || ForceAll;
+            || ForceAll
+            || Cas
+            || !string.IsNullOrWhiteSpace(CasPrefix)
+            || !string.IsNullOrWhiteSpace(CasMap);
     }
 }
