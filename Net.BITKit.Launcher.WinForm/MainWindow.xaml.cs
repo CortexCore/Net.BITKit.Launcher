@@ -20,6 +20,7 @@ public sealed partial class MainWindow : Window
     private readonly WindowMode _mode;
     private readonly BootstrapConfiguration? _bootstrap;
     private readonly LauncherDataStore? _dataStore;
+    private readonly LauncherThemeProfile _theme = LauncherThemeProfile.Load();
     private readonly bool _installDryRun;
     private readonly string _workspace = "";
     private readonly bool _previewMode;
@@ -52,12 +53,14 @@ public sealed partial class MainWindow : Window
         _httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
 
         InitializeComponent();
+        ApplyThemeProfile();
         LoadEmbeddedArtwork();
+        LoadEmbeddedLogo();
         ProductNameText.Text = bootstrap.DisplayName.ToUpperInvariant();
         Title = (installDryRun ? "[模拟] " : "") + $"安装 {bootstrap.DisplayName}";
         ServiceStatusText.Text = installDryRun ? "模拟安装服务" : "安装服务在线";
         InstallPathTextBox.Text = RecommendInstallPath();
-        DeployButtonText.Text = installDryRun ? "模拟部署" : "开始部署";
+        DeployButtonText.Text = installDryRun ? "模拟安装" : _theme.InstallButtonText;
         VerifyButton.IsEnabled = false;
         SetPhase("install");
     }
@@ -78,8 +81,11 @@ public sealed partial class MainWindow : Window
         _httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
 
         InitializeComponent();
+        ApplyThemeProfile();
         LoadEmbeddedArtwork();
-        ProductNameText.Text = (simulationDisplayName ?? "BITKit Game").ToUpperInvariant();
+        LoadEmbeddedLogo();
+        ProductNameText.Text = (simulationDisplayName ?? (_theme.IsTokyo ? "Like Tokyo" : "BITKit Game")).ToUpperInvariant();
+        Title = _theme.WindowTitleDefault;
         DesktopShortcutCheckBox.IsEnabled = false;
         SetPhase("sync");
 
@@ -247,7 +253,7 @@ public sealed partial class MainWindow : Window
             RequiredSpaceText.Text = FormatBytes(GetRequiredFreeSpace());
             SetInstallerStatus(
                 "准备就绪",
-                _installDryRun ? "模拟模式仅复制启动器并展示更新流程" : "选择安装位置后开始部署",
+                _installDryRun ? "模拟模式仅复制启动器并展示更新流程" : (_theme.IsTokyo ? "选择安装位置后开始安装" : "选择安装位置后开始部署"),
                 _installDryRun ? "warning" : "success");
             DeployButton.IsEnabled = true;
         }
@@ -371,13 +377,51 @@ public sealed partial class MainWindow : Window
     private void ShowPreview()
     {
         SetPhase("install");
-        InstallPathTextBox.Text = @"D:\Games\BITFALL";
+        InstallPathTextBox.Text = _theme.DefaultPreviewInstallPath;
         DownloadSizeText.Text = "1.55 GiB";
         RequiredSpaceText.Text = "3.20 GiB";
         DeployButtonText.Text = "预览模式";
         DeployButton.IsEnabled = false;
         SetInstallerStatus("界面预览", "联网检查、下载和启动操作均已禁用", "warning");
         VerifyButton.IsEnabled = false;
+
+        var captureDir = Environment.GetEnvironmentVariable("BITKIT_LAUNCHER_CAPTURE_DIR");
+        if (!string.IsNullOrWhiteSpace(captureDir))
+        {
+            Directory.CreateDirectory(captureDir);
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                try
+                {
+                    RenderPhaseToPng("install", Path.Combine(captureDir, "phase_install.png"));
+                    SetPhase("ready");
+                    ReadyStatusText.Text = _theme.ReadyStatusText;
+                    ReadyDescriptionText.Text = _theme.ReadyDescription;
+                    ReadyPrimaryText.Text = _theme.LaunchButtonText;
+                    ReadyPrimaryCaption.Text = _theme.LaunchButtonCaption;
+                    VersionText.Text = "版本  2026.12.03";
+                    FileCountText.Text = "文件  629";
+                    RenderPhaseToPng("ready", Path.Combine(captureDir, "phase_ready.png"));
+                }
+                finally
+                {
+                    Close();
+                }
+            }));
+        }
+    }
+
+    private void RenderPhaseToPng(string phase, string outputPath)
+    {
+        Root.Measure(new Size(1280, 720));
+        Root.Arrange(new Rect(0, 0, 1280, 720));
+        Root.UpdateLayout();
+        var rtb = new RenderTargetBitmap(1280, 720, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(Root);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(rtb));
+        using var fs = File.Create(outputPath);
+        encoder.Save(fs);
     }
 
     private async Task CheckForUpdatesAsync()
@@ -402,10 +446,10 @@ public sealed partial class MainWindow : Window
             if (changes == 0)
             {
                 SetPhase("ready");
-                ReadyStatusText.Text = "全部系统就绪";
-                ReadyDescriptionText.Text = "本地资源完整，当前版本与远端部署清单一致。";
+                ReadyStatusText.Text = _theme.ReadyStatusText;
+                ReadyDescriptionText.Text = _theme.ReadyDescription;
                 ReadyPrimaryText.Text = _launchButtonText;
-                ReadyPrimaryCaption.Text = "LAUNCH APPLICATION";
+                ReadyPrimaryCaption.Text = _theme.LaunchButtonCaption;
                 _primaryMode = "launch";
             }
             else
@@ -711,7 +755,9 @@ public sealed partial class MainWindow : Window
     {
         var productName = !string.IsNullOrWhiteSpace(_simulationDisplayName)
             ? _simulationDisplayName
-            : manifest.Name;
+            : (_theme.IsTokyo && !string.IsNullOrWhiteSpace(manifest.Name) && manifest.Name.StartsWith("Net.Like.Xue.Tokyo", StringComparison.OrdinalIgnoreCase)
+                ? "Like Tokyo"
+                : manifest.Name);
         if (!string.IsNullOrWhiteSpace(productName))
         {
             ProductNameText.Text = productName.ToUpperInvariant();
@@ -722,14 +768,14 @@ public sealed partial class MainWindow : Window
         VersionText.Text = $"版本  {version}";
         FileCountText.Text = $"文件  {manifest.Files.Count}";
         AnnouncementTitleText.Text = string.IsNullOrWhiteSpace(manifest.Announcement?.Title)
-            ? "行动简报"
+            ? _theme.DefaultAnnouncementTitle
             : manifest.Announcement.Title;
         AnnouncementContentText.Text = string.IsNullOrWhiteSpace(manifest.Announcement?.Content)
-            ? "启动器会保持应用为最新版本。"
+            ? _theme.DefaultAnnouncementContent
             : manifest.Announcement.Content;
         _announcementUrl = manifest.Announcement?.Url;
         _launchButtonText = string.IsNullOrWhiteSpace(manifest.Ui?.ButtonText)
-            ? "开始行动"
+            ? _theme.LaunchButtonText
             : manifest.Ui.ButtonText;
         TrySetAccentColor(manifest.Ui?.AccentColor);
 
@@ -769,7 +815,7 @@ public sealed partial class MainWindow : Window
     {
         if (!IsHttpUrl(_announcementUrl))
         {
-            MessageBox.Show(this, "当前没有可打开的公告链接。", "BITFALL", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "当前没有可打开的公告链接。", _theme.BrandDialogTitle, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -824,6 +870,119 @@ public sealed partial class MainWindow : Window
         ProgressFill.Width = 401 * normalized / 100D;
         DownloadedText.Text = FormatBytes(completed);
         TotalBytesText.Text = total > 0 ? $" / {FormatBytes(total)}" : " / --";
+    }
+
+    private void ApplyThemeProfile()
+    {
+        _launchButtonText = _theme.LaunchButtonText;
+
+        Title = _theme.WindowTitleDefault;
+        HeaderSubtitleText.Text = _theme.HeaderSubtitle;
+        RailTopText.Text = _theme.RailTopLabel;
+        ChannelLabelText.Text = _theme.ChannelLabel;
+        Phase1LabelText.Text = _theme.Phase1Label;
+        Phase2LabelText.Text = _theme.Phase2Label;
+        Phase3LabelText.Text = _theme.Phase3Label;
+
+        InstallEyebrowText.Text = _theme.InstallEyebrow;
+        InstallTitleLine1Text.Text = _theme.InstallTitleLine1;
+        InstallTitleLine2Text.Text = _theme.InstallTitleLine2;
+        InstallDescriptionText.Text = _theme.InstallDescription;
+
+        SyncEyebrowText.Text = _theme.SyncEyebrow;
+        SyncTitleLine1Text.Text = _theme.SyncTitleLine1;
+        SyncTitleLine2Text.Text = _theme.SyncTitleLine2;
+        SyncDescriptionText.Text = _theme.SyncDescription;
+
+        ReadyEyebrowText.Text = _theme.ReadyEyebrow;
+        ReadyTitleLine1Text.Text = _theme.ReadyTitleLine1;
+        ReadyTitleLine2Text.Text = _theme.ReadyTitleLine2;
+        ReadyDescriptionText.Text = _theme.ReadyDescription;
+        ReadyStatusText.Text = _theme.ReadyStatusText;
+
+        DeployButtonText.Text = _theme.InstallButtonText;
+        DeployButtonCaptionText.Text = _theme.InstallButtonCaption;
+        ReadyPrimaryText.Text = _theme.LaunchButtonText;
+        ReadyPrimaryCaption.Text = _theme.LaunchButtonCaption;
+        AnnouncementTitleText.Text = _theme.DefaultAnnouncementTitle;
+        AnnouncementContentText.Text = _theme.DefaultAnnouncementContent;
+
+        if (!_theme.IsTokyo)
+        {
+            return;
+        }
+
+        var accent = LauncherThemeProfile.BrushFromHex(_theme.AccentHex);
+        Resources["AccentBrush"] = accent;
+        Resources["AccentHoverBrush"] = LauncherThemeProfile.BrushFromHex(_theme.AccentHoverHex);
+        Resources["AccentTintBrush"] = LauncherThemeProfile.BrushFromHex(_theme.AccentTintHex);
+        Resources["PrimaryForegroundBrush"] = LauncherThemeProfile.BrushFromHex(_theme.PrimaryForegroundHex);
+        Resources["LineBrush"] = LauncherThemeProfile.BrushFromHex(_theme.LineHex);
+
+        Background = LauncherThemeProfile.BrushFromHex(_theme.RootBackgroundHex);
+        Root.Background = LauncherThemeProfile.BrushFromHex(_theme.RootBackgroundHex);
+        HeaderBar.Background = LauncherThemeProfile.BrushFromHex(_theme.HeaderBackgroundHex);
+        LeftRailBar.Background = LauncherThemeProfile.BrushFromHex(_theme.RailBackgroundHex);
+        FooterBar.Background = LauncherThemeProfile.BrushFromHex(_theme.FooterBackgroundHex);
+
+        var panelBg = LauncherThemeProfile.BrushFromHex(_theme.PanelBackgroundHex);
+        var panelBorder = LauncherThemeProfile.BrushFromHex(_theme.PanelTopBorderHex);
+        InstallPanel.Background = panelBg;
+        InstallPanel.BorderBrush = panelBorder;
+        SyncPanel.Background = panelBg;
+        SyncPanel.BorderBrush = panelBorder;
+        ReadyPanel.Background = panelBg;
+        ReadyPanel.BorderBrush = panelBorder;
+
+        var accentColor = accent.Color;
+        RailAccentLine.Background = new LinearGradientBrush(
+            Color.FromArgb(0xB0, accentColor.R, accentColor.G, accentColor.B),
+            Color.FromArgb(0x00, accentColor.R, accentColor.G, accentColor.B),
+            new Point(0.5, 0),
+            new Point(0.5, 1));
+
+        LeftScrim.Fill = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0.5),
+            EndPoint = new Point(1, 0.5),
+            GradientStops =
+            {
+                new GradientStop((Color)ColorConverter.ConvertFromString(_theme.ScrimLeft0Hex), 0),
+                new GradientStop((Color)ColorConverter.ConvertFromString(_theme.ScrimLeft1Hex), 0.30),
+                new GradientStop((Color)ColorConverter.ConvertFromString(_theme.ScrimLeft2Hex), 0.58),
+                new GradientStop((Color)ColorConverter.ConvertFromString(_theme.ScrimLeft3Hex), 1)
+            }
+        };
+
+        BottomScrim.Fill = new LinearGradientBrush
+        {
+            StartPoint = new Point(0.5, 1),
+            EndPoint = new Point(0.5, 0),
+            GradientStops =
+            {
+                new GradientStop((Color)ColorConverter.ConvertFromString(_theme.ScrimBottom0Hex), 0),
+                new GradientStop((Color)ColorConverter.ConvertFromString(_theme.ScrimBottom1Hex), 0.45),
+                new GradientStop((Color)ColorConverter.ConvertFromString(_theme.ScrimBottom2Hex), 1)
+            }
+        };
+    }
+
+    private void LoadEmbeddedLogo()
+    {
+        try
+        {
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("BITKit.LauncherLogo");
+            if (stream is not null)
+            {
+                BrandLogoImage.Source = LoadBitmap(stream);
+                BrandLogoImage.Visibility = Visibility.Visible;
+                DefaultBrandEmblem.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch
+        {
+            // Logo is optional; default geometric emblem stays visible.
+        }
     }
 
     private void LoadEmbeddedArtwork()

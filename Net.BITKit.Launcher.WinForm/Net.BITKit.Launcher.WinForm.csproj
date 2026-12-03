@@ -17,6 +17,8 @@
         <LauncherInstallDirectory Condition="'$(LauncherInstallDirectory)' == ''">BITKit Game</LauncherInstallDirectory>
         <LauncherGameDataDirectory Condition="'$(LauncherGameDataDirectory)' == ''"></LauncherGameDataDirectory>
         <LauncherArtwork Condition="'$(LauncherArtwork)' == ''">Assets\default-hero.png</LauncherArtwork>
+        <LauncherLogo Condition="'$(LauncherLogo)' == ''"></LauncherLogo>
+        <LauncherTheme Condition="'$(LauncherTheme)' == ''">default</LauncherTheme>
         <IntermediateOutputPath Condition="'$(LauncherBuildRoot)' != ''">$(LauncherBuildRoot)\obj\</IntermediateOutputPath>
         <OutputPath Condition="'$(LauncherBuildRoot)' != ''">$(LauncherBuildRoot)\bin\</OutputPath>
         <PathMap Condition="'$(LauncherBuildRoot)' != ''">$(LauncherBuildRoot)=/_/launcher</PathMap>
@@ -29,6 +31,7 @@
 
     <ItemGroup>
         <EmbeddedResource Include="$(LauncherArtwork)" LogicalName="BITKit.LauncherArtwork" />
+        <EmbeddedResource Include="$(LauncherLogo)" LogicalName="BITKit.LauncherLogo" Condition="'$(LauncherLogo)' != '' and Exists('$(LauncherLogo)')" />
     </ItemGroup>
 
     <ItemGroup>
@@ -37,6 +40,7 @@
         <AssemblyMetadata Include="BITKit.ManifestUrl" Value="$(LauncherManifestUrl)" />
         <AssemblyMetadata Include="BITKit.InstallDirectory" Value="$(LauncherInstallDirectory)" />
         <AssemblyMetadata Include="BITKit.GameDataDirectory" Value="$(LauncherGameDataDirectory)" />
+        <AssemblyMetadata Include="BITKit.Theme" Value="$(LauncherTheme)" />
     </ItemGroup>
 
 </Project>

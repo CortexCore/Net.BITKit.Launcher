@@ -1,12 +1,13 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$GameRoot = 'D:\Iris\Documents\Workspace\Net.Like.Xue.Tokyo.V6',
+    [string]$GameRoot = 'F:\Net.Like.Xue.Tokyo.V7',
     [string]$OssDestination = 'oss://like-game/Net.Like.Xue.Tokyo/App/',
     [Alias('PublicBaseUrl')]
     [string]$CdnBaseUrl = 'https://like-game.oss-accelerate.aliyuncs.com/Net.Like.Xue.Tokyo/App',
     [string]$OssUtilPath = $env:OSSUTIL_PATH,
     [string]$IconPng = 'D:\Iris\Documents\GitHub\Net.Like.Xue.Tokyo\Assets\Artists\Arts\Logos\logo.png',
-    [string]$GameName = 'Net.Like.Xue.Tokyo.V6',
+    [string]$HeroArtworkPng = 'D:\Iris\Documents\GitHub\Net.Like.Xue.Tokyo\Assets\Artists\UX\NewLoading\texture_loading_tokyo_rooftop--v2.png',
+    [string]$GameName = 'Net.Like.Xue.Tokyo.V7',
     [string]$GameExecutable = 'LikeTokyo.exe',
     [switch]$DryRun,
     [switch]$Force,
@@ -202,6 +203,9 @@ try {
         '--self-contained', 'true',
         '-o', $launcherOutput,
         "-p:ApplicationIcon=$iconPath",
+        '-p:LauncherTheme=tokyo',
+        "-p:LauncherArtwork=$HeroArtworkPng",
+        "-p:LauncherLogo=$IconPng",
         '-p:LauncherProductId=net.like-xue.like-tokyo',
         '-p:LauncherDisplayName=Like Tokyo',
         "-p:LauncherManifestUrl=$($CdnBaseUrl.TrimEnd('/'))/manifest.yaml",
