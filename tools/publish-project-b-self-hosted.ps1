@@ -142,6 +142,30 @@ function New-SnapshotPayload(
         $FileCount.Value++
         $TotalBytes.Value += $file.Length
     }
+
+    # PowerShell 5.1 Get-ChildItem -Recurse does not traverse directory junctions (e.g. Content -> repo Content).
+    # Explicitly snapshot BITKit.Assets content packages (directories containing bitkit.package.json) under Content\.
+    $contentDir = Join-Path $SourceRoot 'Content'
+    if (Test-Path -LiteralPath $contentDir -PathType Container) {
+        $contentItem = Get-Item -LiteralPath $contentDir -Force
+        if (($contentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            foreach ($pkgDir in @(Get-ChildItem -LiteralPath $contentDir -Directory -Force)) {
+                if (-not (Test-Path -LiteralPath (Join-Path $pkgDir.FullName 'bitkit.package.json') -PathType Leaf)) {
+                    continue
+                }
+                foreach ($pkgFile in @(Get-ChildItem -LiteralPath $pkgDir.FullName -Recurse -File -Force)) {
+                    $subRel = Get-CompatibleRelativePath $pkgDir.FullName $pkgFile.FullName
+                    $relativePath = Join-Path (Join-Path 'Content' $pkgDir.Name) $subRel
+                    $targetPath = Join-Path $PayloadRoot $relativePath
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $targetPath) -Force | Out-Null
+                    Copy-Item -LiteralPath $pkgFile.FullName -Destination $targetPath
+
+                    $FileCount.Value++
+                    $TotalBytes.Value += $pkgFile.Length
+                }
+            }
+        }
+    }
 }
 
 function Copy-FileAtomically([string]$SourcePath, [string]$DestinationPath) {
